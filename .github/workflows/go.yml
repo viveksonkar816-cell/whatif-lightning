@@ -1,1 +1,95 @@
-
+name: go
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: test or full
+        default: test
+jobs:
+  prep:
+    runs-on: ubuntu-latest
+    outputs:
+      m: ${{ steps.p.outputs.m }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -q pack.zip
+      - uses: actions/cache@v4
+        with:
+          path: |
+            assets
+            blender
+          key: kit-v1
+      - run: bash ci/setup.sh
+      - id: p
+        run: bash ci/prep.sh ${{ inputs.mode }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: story
+          path: story
+  work:
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        sl: ${{ fromJson(needs.prep.outputs.m) }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -q pack.zip
+      - uses: actions/download-artifact@v4
+        with:
+          name: story
+          path: story
+      - uses: actions/cache@v4
+        with:
+          path: |
+            assets
+            blender
+          key: kit-v1
+      - run: bash ci/setup.sh
+      - run: bash ci/work.sh ${{ matrix.sl.id }} ${{ matrix.sl.r }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: out-${{ matrix.sl.id }}
+          path: |
+            story/frames
+            story/stills
+            story/final_test
+            story/contact_sheet.jpg
+            story/timing_test.txt
+  finish:
+    if: inputs.mode == 'full'
+    needs: work
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -q pack.zip
+      - uses: actions/download-artifact@v4
+        with:
+          name: story
+          path: story
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: out-*
+          path: dl
+      - run: mkdir -p story/frames && find dl -name '[0-9][0-9][0-9][0-9].jpg' -exec cp {} story/frames/ \;
+      - uses: actions/cache@v4
+        with:
+          path: |
+            assets
+            blender
+          key: kit-v1
+      - run: bash ci/setup.sh
+      - run: bash ci/finish.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: final
+          path: |
+            story/final.mp4
+            story/final_x78.mp4
+            story/qa_sheet.jpg
+            story/check.txt
